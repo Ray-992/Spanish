@@ -103,24 +103,44 @@
       margin-bottom: 10px;
     }
 
+    .voice-badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      background: #fff2e8;
+      border: 2px solid #f5cba7;
+      color: #b45309;
+      font-weight: 700;
+      font-size: 0.82rem;
+      padding: 7px 13px;
+      border-radius: 999px;
+    }
+
     .speed-group {
       display: inline-flex;
+      align-items: center;
       background: var(--surface);
       border: 2px solid #e7d9cc;
       border-radius: 999px;
-      padding: 3px;
+      padding: 2px;
+      gap: 2px;
     }
 
     .speed-btn {
       border: none;
       background: transparent;
       color: var(--muted);
-      font-weight: 700;
-      font-size: 0.82rem;
-      padding: 6px 12px;
+      font-weight: 800;
+      font-size: 0.8rem;
+      padding: 6px 11px;
       border-radius: 999px;
       cursor: pointer;
-      transition: all 0.2s ease;
+      transition: all 0.15s ease;
+    }
+
+    .speed-btn:hover {
+      color: var(--text);
+      background: #f6ede4;
     }
 
     .speed-btn.active {
@@ -428,14 +448,15 @@
       </div>
 
       <div class="controls">
-        <div class="speed-group" role="group" aria-label="Speech Speed" title="Gentle toddler pace (1x = 0.4 actual, 0.5x = 0.2 actual)">
-          <button type="button" class="speed-btn active" data-rate="0.4" title="Gentle toddler pace (0.4x actual)">1x</button>
-          <button type="button" class="speed-btn" data-rate="0.2" title="Extra-slow syllable mode (0.2x actual)">0.5x</button>
-        </div>
+        <span class="voice-badge" title="Bright, expressive, clear Latin American Spanish teacher voice for toddlers">
+          👩‍🏫 Maestra • Clear &amp; Bright
+        </span>
 
-        <select id="voiceSelect" class="voice-select" aria-label="Select Spanish Voice">
-          <option value="">Loading toddler-friendly Spanish voices…</option>
-        </select>
+        <div class="speed-group" role="group" aria-label="Pronunciation speed">
+          <button type="button" class="speed-btn" data-rate="1.0">1.0x</button>
+          <button type="button" class="speed-btn active" data-rate="0.75">0.75x</button>
+          <button type="button" class="speed-btn" data-rate="0.5">0.5x</button>
+        </div>
 
         <button type="button" id="playAllBtn" class="play-all-btn">
           <span>▶</span> Play All
@@ -446,8 +467,7 @@
     </div>
   </header>
 
-  <div class="notice" id="statusNotice">Gentle toddler pace — tap any card to bounce and hear the Spanish pronunciation!</div>
-  <div class="notice" id="statusNotice">Tap any card to bounce and hear the Spanish pronunciation!</div>
+  <div class="notice" id="statusNotice">Tap any card to bounce and hear the word in an energetic, clear Latin American Spanish voice!</div>
 
   <main class="container" id="cardsContainer"></main>
 
@@ -775,50 +795,72 @@
 
     // State
     let activeCategory = "All";
-    let speechRate = 0.4;
-    let spanishVoices = [];
-    let selectedVoiceURI = "";
+    let speechRate = 0.75;         // Default clear teacher pace (toggleable: 1.0x, 0.75x, 0.5x)
+    const TEACHER_PITCH = 1.38;    // Bright, warm, expressive pitch like a real Spanish teacher
+    const TODDLER_VOLUME = 1.0;    // Full, clear volume
+    let energeticFemaleVoice = null;
     let isPlayingAll = false;
     let playAllTimer = null;
 
     // DOM Elements
     const tabsEl = document.getElementById("categoryTabs");
     const containerEl = document.getElementById("cardsContainer");
-    const voiceSelectEl = document.getElementById("voiceSelect");
     const playAllBtn = document.getElementById("playAllBtn");
     const statusNotice = document.getElementById("statusNotice");
     const cardCountEl = document.getElementById("cardCount");
-    const speedBtns = document.querySelectorAll(".speed-btn");
-
+    const speedBtns = Array.from(document.querySelectorAll(".speed-btn"));
     const hasSpeech = "speechSynthesis" in window && "SpeechSynthesisUtterance" in window;
 
-    const TODDLER_FEMALE_VOICE_KEYWORDS = [
-      "paulina", "mónica", "monica", "elena", "sofía", "sofia", "sabina",
-      "valeria", "salomé", "salome", "dalia", "paloma", "marisol", "helena",
-      "google español", "lucía", "lucia", "camila", "valentina", "mia",
-      "esperanza", "laura", "female", "mujer"
+    const LATIN_AM_LOCALES = ["es-mx", "es-us", "es-co", "es-419", "es-ar", "es-cl", "es-pe"];
+
+    const FEMALE_VOICE_KEYWORDS = [
+      "paulina", "mónica", "monica", "sabina", "angelica", "angélica", "valeria",
+      "camila", "mia", "mía", "sofia", "sofía", "helena", "soledad", "lucia", "lucía",
+      "elena", "laura", "dalia", "paloma", "alejandra", "salomé", "salome", "marisol",
+      "esperanza", "valentina", "samantha", "google español de estados unidos",
+      "female", "mujer"
     ];
 
     const QUALITY_KEYWORDS = ["neural", "natural", "enhanced", "premium", "siri"];
 
     const MALE_VOICE_KEYWORDS = [
-      "jorge", "diego", "juan", "carlos", "pablo", "dario", "enrique", "male", "hombre"
+      "jorge", "diego", "juan", "carlos", "pablo", "dario", "enrique", "miguel", "male", "hombre"
     ];
 
-    function getToddlerFriendlySpanishVoice(voices = spanishVoices) {
-      const esVoices = voices.filter(v => (v.lang || "").toLowerCase().startsWith("es"));
+    function getClearEnergeticFemaleVoice() {
+      if (!hasSpeech) return null;
+      const allVoices = window.speechSynthesis.getVoices();
+      const esVoices = allVoices.filter(v => (v.lang || "").toLowerCase().startsWith("es"));
       if (esVoices.length === 0) return null;
 
       const scoreVoice = v => {
         const name = (v.name || "").toLowerCase();
-        const isMale = MALE_VOICE_KEYWORDS.some(k => name.includes(k));
-        if (isMale) return -100;
+        const lang = (v.lang || "").toLowerCase();
+
+        // Strictly avoid known male voices
+        if (MALE_VOICE_KEYWORDS.some(k => name.includes(k))) return -1000;
 
         let score = 0;
-        if (TODDLER_FEMALE_VOICE_KEYWORDS.some(k => name.includes(k))) score += 20;
-        if (QUALITY_KEYWORDS.some(k => name.includes(k))) score += 10;
-        if ((v.lang || "").toLowerCase() === "es-mx") score += 2;
-        if ((v.lang || "").toLowerCase() === "es-es") score += 1;
+
+        // Strongly prefer Latin American locales
+        const localeIdx = LATIN_AM_LOCALES.findIndex(l => lang === l || lang.startsWith(l));
+        if (localeIdx !== -1) {
+          score += 100 - localeIdx * 5;
+        } else if (lang.startsWith("es-es")) {
+          // Deprioritize peninsular Spain when Latin American voices exist
+          score -= 40;
+        }
+
+        // Strongly prefer known female voice names
+        if (FEMALE_VOICE_KEYWORDS.some(k => name.includes(k))) {
+          score += 50;
+        }
+
+        // Prefer natural/neural/enhanced voices for clarity
+        if (QUALITY_KEYWORDS.some(k => name.includes(k))) {
+          score += 20;
+        }
+
         return score;
       };
 
@@ -828,58 +870,10 @@
 
     function loadVoices() {
       if (!hasSpeech) {
-        voiceSelectEl.innerHTML = `<option value="">Speech not supported</option>`;
-        voiceSelectEl.disabled = true;
         statusNotice.textContent = "Web Speech synthesis isn't supported in this browser. Try Safari on iPhone or Chrome/Edge on desktop.";
         return;
       }
-
-      const allVoices = window.speechSynthesis.getVoices();
-      const esVoices = allVoices.filter(v => (v.lang || "").toLowerCase().startsWith("es"));
-
-      const bestToddlerVoice = getToddlerFriendlySpanishVoice(esVoices);
-
-      esVoices.sort((a, b) => {
-        if (bestToddlerVoice && a.voiceURI === bestToddlerVoice.voiceURI) return -1;
-        if (bestToddlerVoice && b.voiceURI === bestToddlerVoice.voiceURI) return 1;
-
-        const nameA = (a.name || "").toLowerCase();
-        const nameB = (b.name || "").toLowerCase();
-        const femA = !MALE_VOICE_KEYWORDS.some(k => nameA.includes(k)) && TODDLER_FEMALE_VOICE_KEYWORDS.some(k => nameA.includes(k));
-        const femB = !MALE_VOICE_KEYWORDS.some(k => nameB.includes(k)) && TODDLER_FEMALE_VOICE_KEYWORDS.some(k => nameB.includes(k));
-        if (femA !== femB) return femA ? -1 : 1;
-
-        const rank = lang => {
-          const l = (lang || "").toLowerCase();
-          if (l === "es-mx") return 0;
-          if (l === "es-es") return 1;
-          if (l.startsWith("es-us")) return 2;
-          return 3;
-        };
-        return rank(a.lang) - rank(b.lang);
-      });
-
-      spanishVoices = esVoices;
-      voiceSelectEl.innerHTML = "";
-
-      if (esVoices.length === 0) {
-        const opt = document.createElement("option");
-        opt.value = "";
-        opt.textContent = "Default Spanish (es-ES)";
-        voiceSelectEl.appendChild(opt);
-      } else {
-        esVoices.forEach(voice => {
-          const opt = document.createElement("option");
-          opt.value = voice.voiceURI;
-          const isRecommended = bestToddlerVoice && voice.voiceURI === bestToddlerVoice.voiceURI;
-          opt.textContent = `${voice.name} (${voice.lang})${isRecommended ? " ★ Toddler" : ""}`;
-          voiceSelectEl.appendChild(opt);
-        });
-        if (!selectedVoiceURI || !esVoices.some(v => v.voiceURI === selectedVoiceURI)) {
-          selectedVoiceURI = bestToddlerVoice ? bestToddlerVoice.voiceURI : esVoices[0].voiceURI;
-        }
-        voiceSelectEl.value = selectedVoiceURI;
-      }
+      energeticFemaleVoice = getClearEnergeticFemaleVoice();
     }
 
     if (hasSpeech) {
@@ -890,18 +884,6 @@
     } else {
       loadVoices();
     }
-
-    voiceSelectEl.addEventListener("change", () => {
-      selectedVoiceURI = voiceSelectEl.value;
-    });
-
-    speedBtns.forEach(btn => {
-      btn.addEventListener("click", () => {
-        speedBtns.forEach(b => b.classList.remove("active"));
-        btn.classList.add("active");
-        speechRate = parseFloat(btn.dataset.rate);
-      });
-    });
 
     function renderTabs() {
       tabsEl.innerHTML = "";
@@ -947,19 +929,21 @@
         window.speechSynthesis.cancel();
       } catch (e) {}
 
-      const utterance = new SpeechSynthesisUtterance(card.es);
-      utterance.lang = "es-ES";
+      // Real-life Spanish teacher phrasing: add gentle exclamation for upbeat, natural intonation
+      const spokenText = card.es.endsWith("!") ? card.es : `${card.es}!`;
+      const utterance = new SpeechSynthesisUtterance(spokenText);
+      utterance.lang = "es-MX";
       utterance.rate = speechRate;
-      utterance.pitch = 1.22;
+      utterance.pitch = TEACHER_PITCH;
+      utterance.volume = TODDLER_VOLUME;
 
-      const chosen = spanishVoices.find(v => v.voiceURI === selectedVoiceURI) || getToddlerFriendlySpanishVoice();
+      const chosen = energeticFemaleVoice || getClearEnergeticFemaleVoice();
       if (chosen) {
         utterance.voice = chosen;
         utterance.lang = chosen.lang;
       }
 
-      statusNotice.textContent = `Speaking: ${card.es} ${card.ph}`;
-
+      statusNotice.textContent = `Listening (${speechRate}x): ${card.es} ${card.ph}`;
       let finished = false;
       const finish = () => {
         if (finished) return;
@@ -975,7 +959,7 @@
       };
 
       window.speechSynthesis.speak(utterance);
-      setTimeout(finish, 4500);
+      setTimeout(finish, speechRate <= 0.5 ? 6000 : 4500);
     }
 
     function renderCards() {
@@ -1089,7 +1073,8 @@
 
         speakCard(card, el, () => {
           if (!isPlayingAll) return;
-          playAllTimer = setTimeout(playNext, speechRate < 0.8 ? 650 : 450);
+          // Clear 900ms pause between words so the toddler can repeat each word
+          playAllTimer = setTimeout(playNext, 900);
         });
       };
 
@@ -1102,6 +1087,14 @@
       } else {
         startPlayAll();
       }
+    });
+
+    speedBtns.forEach(btn => {
+      btn.addEventListener("click", () => {
+        speechRate = parseFloat(btn.dataset.rate);
+        speedBtns.forEach(b => b.classList.toggle("active", b === btn));
+        statusNotice.textContent = `Pronunciation speed set to ${speechRate}x. Tap any card to hear!`;
+      });
     });
 
     // Initialize
