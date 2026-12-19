@@ -428,14 +428,13 @@
       </div>
 
       <div class="controls">
-        <div class="speed-group" role="group" aria-label="Speech Speed">
-          <button type="button" class="speed-btn" data-rate="1.0">1.0x</button>
-          <button type="button" class="speed-btn active" data-rate="0.7">0.7x</button>
-          <button type="button" class="speed-btn" data-rate="0.4">0.4x</button>
+        <div class="speed-group" role="group" aria-label="Speech Speed" title="Gentle toddler pace (1x = 0.4 actual, 0.5x = 0.2 actual)">
+          <button type="button" class="speed-btn active" data-rate="0.4" title="Gentle toddler pace (0.4x actual)">1x</button>
+          <button type="button" class="speed-btn" data-rate="0.2" title="Extra-slow syllable mode (0.2x actual)">0.5x</button>
         </div>
 
         <select id="voiceSelect" class="voice-select" aria-label="Select Spanish Voice">
-          <option value="">Loading female Spanish voices…</option>
+          <option value="">Loading toddler-friendly Spanish voices…</option>
         </select>
 
         <button type="button" id="playAllBtn" class="play-all-btn">
@@ -447,6 +446,7 @@
     </div>
   </header>
 
+  <div class="notice" id="statusNotice">Gentle toddler pace — tap any card to bounce and hear the Spanish pronunciation!</div>
   <div class="notice" id="statusNotice">Tap any card to bounce and hear the Spanish pronunciation!</div>
 
   <main class="container" id="cardsContainer"></main>
@@ -775,7 +775,7 @@
 
     // State
     let activeCategory = "All";
-    let speechRate = 0.7;
+    let speechRate = 0.4;
     let spanishVoices = [];
     let selectedVoiceURI = "";
     let isPlayingAll = false;
@@ -792,37 +792,38 @@
 
     const hasSpeech = "speechSynthesis" in window && "SpeechSynthesisUtterance" in window;
 
-    const FEMALE_VOICE_KEYWORDS = [
-      "mónica", "monica", "paulina", "lucía", "lucia", "helena", "sabina",
-      "camila", "valentina", "sofía", "sofia", "mia", "esperanza", "laura",
-      "paloma", "elena", "female", "mujer", "google español"
+    const TODDLER_FEMALE_VOICE_KEYWORDS = [
+      "paulina", "mónica", "monica", "elena", "sofía", "sofia", "sabina",
+      "valeria", "salomé", "salome", "dalia", "paloma", "marisol", "helena",
+      "google español", "lucía", "lucia", "camila", "valentina", "mia",
+      "esperanza", "laura", "female", "mujer"
     ];
+
+    const QUALITY_KEYWORDS = ["neural", "natural", "enhanced", "premium", "siri"];
 
     const MALE_VOICE_KEYWORDS = [
       "jorge", "diego", "juan", "carlos", "pablo", "dario", "enrique", "male", "hombre"
     ];
 
-    function getFemaleSpanishVoice(voices = spanishVoices) {
+    function getToddlerFriendlySpanishVoice(voices = spanishVoices) {
       const esVoices = voices.filter(v => (v.lang || "").toLowerCase().startsWith("es"));
       if (esVoices.length === 0) return null;
 
-      // 1. Prefer known female Spanish voice names (excluding any known male names)
-      const femaleMatch = esVoices.find(v => {
+      const scoreVoice = v => {
         const name = (v.name || "").toLowerCase();
         const isMale = MALE_VOICE_KEYWORDS.some(k => name.includes(k));
-        return !isMale && FEMALE_VOICE_KEYWORDS.some(k => name.includes(k));
-      });
-      if (femaleMatch) return femaleMatch;
+        if (isMale) return -100;
 
-      // 2. Fallback to any Spanish voice that isn't explicitly a known male voice
-      const nonMaleMatch = esVoices.find(v => {
-        const name = (v.name || "").toLowerCase();
-        return !MALE_VOICE_KEYWORDS.some(k => name.includes(k));
-      });
-      if (nonMaleMatch) return nonMaleMatch;
+        let score = 0;
+        if (TODDLER_FEMALE_VOICE_KEYWORDS.some(k => name.includes(k))) score += 20;
+        if (QUALITY_KEYWORDS.some(k => name.includes(k))) score += 10;
+        if ((v.lang || "").toLowerCase() === "es-mx") score += 2;
+        if ((v.lang || "").toLowerCase() === "es-es") score += 1;
+        return score;
+      };
 
-      // 3. Final fallback to the first available Spanish voice
-      return esVoices[0];
+      const ranked = [...esVoices].sort((a, b) => scoreVoice(b) - scoreVoice(a));
+      return ranked[0];
     }
 
     function loadVoices() {
@@ -836,22 +837,22 @@
       const allVoices = window.speechSynthesis.getVoices();
       const esVoices = allVoices.filter(v => (v.lang || "").toLowerCase().startsWith("es"));
 
-      const bestFemale = getFemaleSpanishVoice(esVoices);
+      const bestToddlerVoice = getToddlerFriendlySpanishVoice(esVoices);
 
       esVoices.sort((a, b) => {
-        if (bestFemale && a.voiceURI === bestFemale.voiceURI) return -1;
-        if (bestFemale && b.voiceURI === bestFemale.voiceURI) return 1;
+        if (bestToddlerVoice && a.voiceURI === bestToddlerVoice.voiceURI) return -1;
+        if (bestToddlerVoice && b.voiceURI === bestToddlerVoice.voiceURI) return 1;
 
         const nameA = (a.name || "").toLowerCase();
         const nameB = (b.name || "").toLowerCase();
-        const femA = !MALE_VOICE_KEYWORDS.some(k => nameA.includes(k)) && FEMALE_VOICE_KEYWORDS.some(k => nameA.includes(k));
-        const femB = !MALE_VOICE_KEYWORDS.some(k => nameB.includes(k)) && FEMALE_VOICE_KEYWORDS.some(k => nameB.includes(k));
+        const femA = !MALE_VOICE_KEYWORDS.some(k => nameA.includes(k)) && TODDLER_FEMALE_VOICE_KEYWORDS.some(k => nameA.includes(k));
+        const femB = !MALE_VOICE_KEYWORDS.some(k => nameB.includes(k)) && TODDLER_FEMALE_VOICE_KEYWORDS.some(k => nameB.includes(k));
         if (femA !== femB) return femA ? -1 : 1;
 
         const rank = lang => {
           const l = (lang || "").toLowerCase();
-          if (l === "es-es") return 0;
-          if (l === "es-mx") return 1;
+          if (l === "es-mx") return 0;
+          if (l === "es-es") return 1;
           if (l.startsWith("es-us")) return 2;
           return 3;
         };
@@ -870,12 +871,12 @@
         esVoices.forEach(voice => {
           const opt = document.createElement("option");
           opt.value = voice.voiceURI;
-          const isFemale = bestFemale && voice.voiceURI === bestFemale.voiceURI;
-          opt.textContent = `${voice.name} (${voice.lang})${isFemale ? " ★" : ""}`;
+          const isRecommended = bestToddlerVoice && voice.voiceURI === bestToddlerVoice.voiceURI;
+          opt.textContent = `${voice.name} (${voice.lang})${isRecommended ? " ★ Toddler" : ""}`;
           voiceSelectEl.appendChild(opt);
         });
         if (!selectedVoiceURI || !esVoices.some(v => v.voiceURI === selectedVoiceURI)) {
-          selectedVoiceURI = bestFemale ? bestFemale.voiceURI : esVoices[0].voiceURI;
+          selectedVoiceURI = bestToddlerVoice ? bestToddlerVoice.voiceURI : esVoices[0].voiceURI;
         }
         voiceSelectEl.value = selectedVoiceURI;
       }
@@ -949,9 +950,9 @@
       const utterance = new SpeechSynthesisUtterance(card.es);
       utterance.lang = "es-ES";
       utterance.rate = speechRate;
-      utterance.pitch = 1.05;
+      utterance.pitch = 1.22;
 
-      const chosen = spanishVoices.find(v => v.voiceURI === selectedVoiceURI) || getFemaleSpanishVoice();
+      const chosen = spanishVoices.find(v => v.voiceURI === selectedVoiceURI) || getToddlerFriendlySpanishVoice();
       if (chosen) {
         utterance.voice = chosen;
         utterance.lang = chosen.lang;
